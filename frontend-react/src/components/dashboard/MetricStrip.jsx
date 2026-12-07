@@ -1,70 +1,87 @@
 import { Battery, Gauge, Thermometer, Heart, MapPin, Leaf } from 'lucide-react';
 
-const METRICS = [
-  {
-    key: 'soc',
-    label: 'Battery SOC',
-    icon: Battery,
-    color: '#059669',
-    bgColor: '#ECFDF5',
-    getValue: (t) => `${t.battery_soc?.toFixed(0)}%`,
-    getBar: (t) => t.battery_soc,
-  },
-  {
-    key: 'speed',
-    label: 'Vehicle Speed',
-    icon: Gauge,
-    color: '#0284C7',
-    bgColor: '#F0F9FF',
-    getValue: (t) => `${t.speed?.toFixed(0)}`,
-    unit: 'km/h',
-    getBar: (t) => t.speed,
-  },
-  {
-    key: 'temp',
-    label: 'Motor Temp.',
-    icon: Thermometer,
-    color: '#DC2626',
-    bgColor: '#FEF2F2',
-    getValue: (t) => `${t.motor_temperature?.toFixed(0)}`,
-    unit: '°C',
-    getBar: (t) => (t.motor_temperature / 120) * 100,
-  },
-  {
-    key: 'health',
-    label: 'Health Score',
-    icon: Heart,
-    color: '#059669',
-    bgColor: '#ECFDF5',
-    getValue: (t) => `${t.health_score?.toFixed(0)}`,
-    unit: '/100',
-    getBar: (t) => t.health_score,
-  },
-  {
-    key: 'range',
-    label: 'Range',
-    icon: MapPin,
-    color: '#0284C7',
-    bgColor: '#F0F9FF',
-    getValue: (t) => `${Math.round(t.battery_soc * 1.56)}`,
-    unit: 'km',
-    getBar: (t) => (t.battery_soc * 1.56) / 200 * 100,
-  },
-  {
-    key: 'mode',
-    label: 'Drive Mode',
-    icon: Leaf,
-    color: '#059669',
-    bgColor: '#ECFDF5',
-    getValue: () => 'Hybrid',
-    isText: true,
-  },
-];
+function deriveOperatingMode(telemetry, twinState) {
+  if (!telemetry || telemetry.timestamp == null) return 'Standby';
+  if ((telemetry.battery_current ?? 0) < -0.5) return 'Charging / Regen';
+  if ((telemetry.brake_pressure ?? 0) > 0.5) return 'Braking';
+  if ((telemetry.speed ?? 0) <= 0.5) return 'Idle';
+  return twinState?.rider_behaviour?.classification || 'Active';
+}
 
-export default function MetricStrip({ telemetry }) {
+export default function MetricStrip({ telemetry, twinState }) {
+  const soc = Number(telemetry?.battery_soc ?? 0);
+  const speed = Number(telemetry?.speed ?? 0);
+  const motorTemp = Number(telemetry?.motor_temperature ?? 0);
+  const health = Number(
+    twinState?.decision_support?.overall_health_score ?? telemetry?.health_score ?? 0
+  );
+  const estRangeKm = Math.round(soc * 1.56);
+  const opMode = deriveOperatingMode(telemetry, twinState);
+
+  const metrics = [
+    {
+      key: 'soc',
+      label: 'Battery SOC',
+      icon: Battery,
+      color: soc < 20 ? '#DC2626' : '#059669',
+      bgColor: soc < 20 ? '#FEF2F2' : '#ECFDF5',
+      value: `${soc.toFixed(0)}%`,
+      bar: soc,
+    },
+    {
+      key: 'speed',
+      label: 'Vehicle Speed',
+      icon: Gauge,
+      color: '#0284C7',
+      bgColor: '#F0F9FF',
+      value: `${speed.toFixed(0)}`,
+      unit: 'km/h',
+      bar: speed,
+    },
+    {
+      key: 'temp',
+      label: 'Motor Temp.',
+      icon: Thermometer,
+      color: motorTemp > 80 ? '#DC2626' : motorTemp > 65 ? '#D97706' : '#059669',
+      bgColor: motorTemp > 80 ? '#FEF2F2' : motorTemp > 65 ? '#FFFBEB' : '#ECFDF5',
+      value: `${motorTemp.toFixed(1)}`,
+      unit: '°C',
+      bar: (motorTemp / 120) * 100,
+    },
+    {
+      key: 'health',
+      label: 'Health Score',
+      icon: Heart,
+      color: health >= 80 ? '#059669' : health >= 60 ? '#D97706' : '#DC2626',
+      bgColor: health >= 80 ? '#ECFDF5' : health >= 60 ? '#FFFBEB' : '#FEF2F2',
+      value: `${health.toFixed(0)}`,
+      unit: '/100',
+      bar: health,
+    },
+    {
+      key: 'range',
+      label: 'Est. Range',
+      icon: MapPin,
+      color: '#0284C7',
+      bgColor: '#F0F9FF',
+      value: `${estRangeKm}`,
+      unit: 'km',
+      bar: (estRangeKm / 160) * 100,
+    },
+    {
+      key: 'mode',
+      label: 'Operating State',
+      icon: Leaf,
+      color: opMode === 'Aggressive' ? '#D97706' : '#059669',
+      bgColor: opMode === 'Aggressive' ? '#FFFBEB' : '#ECFDF5',
+      value: opMode,
+      isText: true,
+    },
+  ];
+
   return (
     <div className="grid grid-cols-6 gap-3">
-      {METRICS.map((m) => {
+      {metrics.map((m) => {
         const Icon = m.icon;
         return (
           <div key={m.key} className="card-glass flex items-center gap-3 p-3">
@@ -81,9 +98,9 @@ export default function MetricStrip({ telemetry }) {
               <div className="flex items-baseline gap-1">
                 <span
                   className="metric-value text-lg leading-tight"
-                  style={m.isText ? { color: m.color, fontSize: '14px' } : {}}
+                  style={m.isText ? { color: m.color, fontSize: '13px' } : {}}
                 >
-                  {m.getValue(telemetry)}
+                  {m.value}
                 </span>
                 {m.unit && (
                   <span className="text-[11px] text-[var(--color-text-muted)] font-medium">
@@ -91,12 +108,12 @@ export default function MetricStrip({ telemetry }) {
                   </span>
                 )}
               </div>
-              {m.getBar && (
+              {m.bar !== undefined && (
                 <div className="w-full h-1 bg-slate-100 rounded-full mt-1.5 overflow-hidden">
                   <div
                     className="h-full rounded-full transition-all duration-500"
                     style={{
-                      width: `${Math.min(100, m.getBar(telemetry))}%`,
+                      width: `${Math.min(100, Math.max(0, m.bar))}%`,
                       backgroundColor: m.color,
                     }}
                   />

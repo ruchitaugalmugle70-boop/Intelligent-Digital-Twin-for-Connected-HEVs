@@ -1,84 +1,142 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useWebSocket } from './useWebSocket';
-import { DEFAULT_TELEMETRY } from '../utils/constants';
+import { EMPTY_TELEMETRY } from '../utils/constants';
+import { twinApi } from '../utils/api';
+
+function formatTimeLabel(isoStr) {
+  const d = isoStr ? new Date(isoStr) : new Date();
+  if (Number.isNaN(d.getTime())) return '--:--:--';
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}:${String(d.getSeconds()).padStart(2, '0')}`;
+}
 
 /**
- * useTelemetry — combines WebSocket data with simulated fallback.
- * Returns { telemetry, isConnected, chartData }.
+ * useTelemetry — synchronizes live Digital Twin state via REST + WebSocket.
  */
-export function useTelemetry() {
-  const { isConnected, lastMessage } = useWebSocket();
-  const [telemetry, setTelemetry] = useState(DEFAULT_TELEMETRY);
+export function useTelemetry(vehicleId = 1) {
+  const { isConnected, lastMessage } = useWebSocket(vehicleId);
+  const [vehicles, setVehicles] = useState([]);
+  const [twinState, setTwinState] = useState(null);
+  const [telemetry, setTelemetry] = useState(EMPTY_TELEMETRY);
+  const [gpsTrail, setGpsTrail] = useState([]);
   const [chartData, setChartData] = useState({
     labels: [],
     voltage: [],
     current: [],
     speed: [],
+    motorTemp: [],
   });
-  const simRef = useRef(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
 
-  // Apply incoming WebSocket data
+  const loadInitialState = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const [vehicleList, state, history] = await Promise.all([
+        twinApi.getVehicles(),
+        twinApi.getTwinState(vehicleId),
+        twinApi.getTelemetryHistory(vehicleId, 15).catch(() => []),
+      ]);
+
+      setVehicles(vehicleList);
+      setTwinState(state);
+
+      if (state?.telemetry) {
+        setTelemetry({
+          ...EMPTY_TELEMETRY,
+          ...state.telemetry,
+          health_score: state.decision_support?.overall_health_score ?? 0,
+        });
+      } else {
+        setTelemetry(EMPTY_TELEMETRY);
+      }
+
+      if (Array.isArray(history) && history.length > 0) {
+        const ordered = [...history].reverse();
+        setChartData({
+          labels: ordered.map((r) => formatTimeLabel(r.timestamp)),
+          voltage: ordered.map((r) => Number((r.battery_voltage ?? 0).toFixed(1))),
+          current: ordered.map((r) => Number((r.battery_current ?? 0).toFixed(1))),
+          speed: ordered.map((r) => Number((r.speed ?? 0).toFixed(1))),
+          motorTemp: ordered.map((r) => Number((r.motor_temperature ?? 0).toFixed(1))),
+        });
+        setGpsTrail(
+          ordered
+            .filter((r) => r.gps_latitude != null && r.gps_longitude != null)
+            .map((r) => ({ lat: r.gps_latitude, lon: r.gps_longitude }))
+        );
+      } else {
+        setChartData({ labels: [], voltage: [], current: [], speed: [], motorTemp: [] });
+        setGpsTrail([]);
+      }
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  }, [vehicleId]);
+
   useEffect(() => {
-    if (lastMessage) {
-      setTelemetry(prev => ({ ...prev, ...lastMessage }));
+    loadInitialState();
+  }, [loadInitialState]);
+
+  // Safety fallback poll every 3s when WebSocket is reconnecting
+  useEffect(() => {
+    if (isConnected) return undefined;
+    const timer = setInterval(() => {
+      loadInitialState();
+    }, 3000);
+    return () => clearInterval(timer);
+  }, [isConnected, loadInitialState]);
+
+  // Apply real-time WebSocket updates
+  useEffect(() => {
+    if (!lastMessage) return;
+
+    if (lastMessage.twin_state) {
+      setTwinState(lastMessage.twin_state);
+    }
+
+    const tel = lastMessage.twin_state?.telemetry || lastMessage;
+    const overallHealth =
+      lastMessage.twin_state?.decision_support?.overall_health_score ??
+      lastMessage.health_score;
+
+    if (tel && tel.speed !== undefined) {
+      setTelemetry((prev) => ({
+        ...prev,
+        ...tel,
+        ...(overallHealth !== undefined ? { health_score: overallHealth } : {}),
+      }));
+
+      if (lastMessage.type === 'telemetry_update') {
+        const label = formatTimeLabel(tel.timestamp);
+        setChartData((prev) => ({
+          labels: [...prev.labels, label].slice(-15),
+          voltage: [...prev.voltage, Number((tel.battery_voltage ?? 0).toFixed(1))].slice(-15),
+          current: [...prev.current, Number((tel.battery_current ?? 0).toFixed(1))].slice(-15),
+          speed: [...prev.speed, Number((tel.speed ?? 0).toFixed(1))].slice(-15),
+          motorTemp: [...prev.motorTemp, Number((tel.motor_temperature ?? 0).toFixed(1))].slice(-15),
+        }));
+
+        if (tel.gps_latitude != null && tel.gps_longitude != null) {
+          setGpsTrail((prev) =>
+            [...prev, { lat: tel.gps_latitude, lon: tel.gps_longitude }].slice(-20)
+          );
+        }
+      }
     }
   }, [lastMessage]);
 
-  // Simulated fallback when WebSocket is disconnected
-  useEffect(() => {
-    simRef.current = setInterval(() => {
-      setTelemetry(prev => {
-        const n = (Math.random() - 0.5) * 2;
-        const speed = Math.max(20, Math.min(80, prev.speed + n));
-        const motorTemp = Math.max(55, Math.min(75, prev.motor_temperature + (speed > 60 ? 0.2 : -0.1)));
-        const soc = Math.max(20, prev.battery_soc - 0.01);
-        const voltage = 72 + Math.sin(Date.now() * 0.001) * 0.8;
-        const current = 10 + (speed / 5);
-
-        return {
-          ...prev,
-          speed,
-          motor_temperature: motorTemp,
-          battery_soc: soc,
-          battery_voltage: voltage,
-          battery_current: current,
-          motor_rpm: speed * 58,
-          motor_torque: 8 + speed * 0.2,
-          controller_temperature: 40 + speed * 0.1,
-          health_score: 92,
-          gps_latitude: 18.5204 + Math.sin(Date.now() * 0.0002) * 0.005,
-          gps_longitude: 73.8567 + Math.cos(Date.now() * 0.0002) * 0.005,
-        };
-      });
-    }, 2000);
-
-    return () => {
-      if (simRef.current) clearInterval(simRef.current);
-    };
-  }, []);
-
-  // Update chart data when telemetry changes
-  useEffect(() => {
-    const now = new Date();
-    const timestamp = `${now.getHours()}:${String(now.getMinutes()).padStart(2, '0')}:${String(now.getSeconds()).padStart(2, '0')}`;
-
-    setChartData(prev => {
-      const labels = [...prev.labels, timestamp];
-      const voltage = [...prev.voltage, telemetry.battery_voltage];
-      const current = [...prev.current, telemetry.battery_current];
-      const speed = [...prev.speed, telemetry.speed];
-
-      // Keep last 10 data points
-      if (labels.length > 10) {
-        labels.shift();
-        voltage.shift();
-        current.shift();
-        speed.shift();
-      }
-
-      return { labels, voltage, current, speed };
-    });
-  }, [telemetry.speed]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  return { telemetry, isConnected, chartData };
+  return {
+    vehicles,
+    twinState,
+    telemetry,
+    chartData,
+    gpsTrail,
+    isConnected,
+    loading,
+    error,
+    refreshState: loadInitialState,
+  };
 }

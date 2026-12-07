@@ -100,10 +100,10 @@ html, body, #root {
 /* ── Fade in ── */
 @keyframes fadeIn {
   from { opacity: 0; transform: translateY(8px); }
-  to { opacity: 1; transform: translateY(0); }
+  to { opacity: 1; transform: none; }
 }
 .fade-in {
-  animation: fadeIn 0.4s ease-out forwards;
+  animation: fadeIn 0.4s ease-out;
 }
 
 /* ── Nav active bar ── */
@@ -179,3 +179,22 @@ html, body, #root {
 .flow-step.yellow { background: #FFFBEB; border-color: #FDE68A; color: #92400E; }
 .flow-step.purple { background: #F5F3FF; border-color: #DDD6FE; color: #5B21B6; }
 .flow-step.red { background: #FEF2F2; border-color: #FECACA; color: #991B1B; }
+
+@keyframes uberVehiclePulse {
+  0% {
+    transform: scale(0.75);
+    opacity: 0.75;
+  }
+  70% {
+    transform: scale(1.85);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1.85);
+    opacity: 0;
+  }
+}
+
+.uber-vehicle-pulse {
+  animation: uberVehiclePulse 2s cubic-bezier(0.215, 0.61, 0.355, 1) infinite;
+}

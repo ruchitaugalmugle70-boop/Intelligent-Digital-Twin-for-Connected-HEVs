@@ -28,17 +28,19 @@ class GLBErrorBoundary extends React.Component {
 }
 
 /**
- * ViewManager — Coordinates rendering between:
- * - 3D Realistic View (GLB primary + Road + City)
- * - System View (Faded Body + Internal CAD modules)
- * - Blueprint CAD View (Technical orthographic view)
+ * ViewManager — Coordinates 3D Realistic View, System View, Blueprint View,
+ * and click-to-focus camera redirection.
  */
 export default function ViewManager({
-  viewMode = '3d', // '3d', 'system', 'blueprint'
+  viewMode = '3d',
   cameraMode = 'chase',
-  paintColor = '#EDE9E1',
+  paintColor = null,
   telemetry = {},
   steeringAngle = 0,
+  selectedComponent = null,
+  focusTarget = null,
+  onPartClick = null,
+  onRoadClick = null,
   onOpenCadModal,
 }) {
   if (viewMode === 'blueprint') {
@@ -51,13 +53,12 @@ export default function ViewManager({
   return (
     <>
       <Lighting />
-      <CameraController mode={cameraMode} />
+      <CameraController mode={cameraMode} focusTarget={focusTarget} />
 
-      {/* Primary Realistic GLB Scooter with Fallback Guard */}
       <GLBErrorBoundary
         fallback={
           <ProceduralScooterFallback
-            paintColor={paintColor}
+            paintColor={paintColor || '#EDE9E1'}
             telemetry={telemetry}
           />
         }
@@ -65,7 +66,7 @@ export default function ViewManager({
         <Suspense
           fallback={
             <ProceduralScooterFallback
-              paintColor={paintColor}
+              paintColor={paintColor || '#EDE9E1'}
               telemetry={telemetry}
             />
           }
@@ -75,15 +76,28 @@ export default function ViewManager({
             telemetry={telemetry}
             isSystemView={isSystemView}
             steeringAngle={steeringAngle}
+            onPartClick={onPartClick}
           />
         </Suspense>
       </GLBErrorBoundary>
 
-      {/* Internal Engineering CAD Systems (Revealed in System View) */}
-      <InternalSystems visible={isSystemView} telemetry={telemetry} />
+      <InternalSystems
+        visible={isSystemView}
+        telemetry={telemetry}
+        selectedComponent={selectedComponent}
+        onPartClick={onPartClick}
+      />
 
-      {/* Road & City Environments */}
-      <RoadEnvironment speed={speed} />
+      {/* Clicking on the road also smoothly redirects the camera to that spot */}
+      <group
+        onClick={(e) => {
+          if (!onRoadClick || e.delta > 4) return;
+          e.stopPropagation();
+          onRoadClick([e.point.x, e.point.y, e.point.z]);
+        }}
+      >
+        <RoadEnvironment speed={speed} xOffset={-2.35} />
+      </group>
       <CityEnvironment speed={speed} />
     </>
   );

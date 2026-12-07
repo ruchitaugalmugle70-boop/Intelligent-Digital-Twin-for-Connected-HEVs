@@ -1,11 +1,10 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { WS_BASE, VEHICLE_ID } from '../utils/constants';
+import { WS_BASE } from '../utils/constants';
 
 /**
- * useWebSocket — manages WebSocket connection with auto-reconnect.
- * Returns { isConnected, lastMessage }.
+ * useWebSocket — manages WebSocket connection for a given vehicleId with auto-reconnect.
  */
-export function useWebSocket() {
+export function useWebSocket(vehicleId = 1) {
   const [isConnected, setIsConnected] = useState(false);
   const [lastMessage, setLastMessage] = useState(null);
   const wsRef = useRef(null);
@@ -13,11 +12,9 @@ export function useWebSocket() {
 
   const connect = useCallback(() => {
     try {
-      const ws = new WebSocket(`${WS_BASE}/ws/vehicle/${VEHICLE_ID}`);
+      const ws = new WebSocket(`${WS_BASE}/ws/vehicle/${vehicleId}`);
 
-      ws.onopen = () => {
-        setIsConnected(true);
-      };
+      ws.onopen = () => setIsConnected(true);
 
       ws.onmessage = (event) => {
         try {
@@ -25,32 +22,29 @@ export function useWebSocket() {
           if (data.type !== 'connected') {
             setLastMessage(data);
           }
-        } catch (_) { /* ignore parse errors */ }
+        } catch (_) {}
       };
 
-      ws.onerror = () => {
-        setIsConnected(false);
-      };
+      ws.onerror = () => setIsConnected(false);
 
       ws.onclose = () => {
         setIsConnected(false);
         wsRef.current = null;
-        // Auto-reconnect after 5s
-        reconnectTimer.current = setTimeout(connect, 5000);
+        reconnectTimer.current = setTimeout(connect, 4000);
       };
 
       wsRef.current = ws;
     } catch (_) {
       setIsConnected(false);
-      reconnectTimer.current = setTimeout(connect, 5000);
+      reconnectTimer.current = setTimeout(connect, 4000);
     }
-  }, []);
+  }, [vehicleId]);
 
   useEffect(() => {
     connect();
     return () => {
-      if (wsRef.current) wsRef.current.close();
       if (reconnectTimer.current) clearTimeout(reconnectTimer.current);
+      if (wsRef.current) wsRef.current.close();
     };
   }, [connect]);
 

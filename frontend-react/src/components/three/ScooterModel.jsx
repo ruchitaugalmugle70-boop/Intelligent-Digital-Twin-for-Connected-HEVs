@@ -157,7 +157,7 @@ function GLBScooter({ gltfScene, paintColor, telemetry, showInternals }) {
   });
 
   return (
-    <group ref={groupRef} position={[0, 0, 0]} rotation={[0, -0.6, 0]} scale={2.8}>
+    <group ref={groupRef} position={[0, 0, 0]} rotation={[0, 0, 0]} scale={2.8}>
       {clonedScene && <primitive object={clonedScene} />}
     </group>
   );
@@ -167,12 +167,7 @@ function GLBScooter({ gltfScene, paintColor, telemetry, showInternals }) {
  * Main ScooterModel with Suspense & GLTF error safety
  */
 export default function ScooterModel({ paintColor = '#EDE9E1', telemetry = {}, showInternals = false }) {
-  let gltf = null;
-  try {
-    gltf = useGLTF('/assets/scooter_rider.glb');
-  } catch (err) {
-    console.warn('[useGLTF Error fallback]', err);
-  }
+  const gltf = useGLTF('/assets/scooter_rider.glb');
 
   if (gltf && gltf.scene) {
     return (

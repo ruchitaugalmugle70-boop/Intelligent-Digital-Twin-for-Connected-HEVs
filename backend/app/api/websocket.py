@@ -1,15 +1,18 @@
 """
 WebSocket Manager
 =================
-Provides real-time live telemetry push to connected dashboard clients.
-When new telemetry arrives via POST /telemetry/ingest, it is broadcast
-to all WebSocket clients watching that vehicle.
+Provides real-time live telemetry & twin-state push to connected dashboard clients.
+When new telemetry or AI state arrives, it is broadcast to all WebSocket clients
+watching that vehicle.
 """
 
 import json
 from typing import Dict, List
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
+
+from app.database.connection import SessionLocal
+from app.services.twin_state import build_twin_state
 
 router = APIRouter(tags=["WebSocket"])
 
@@ -18,7 +21,6 @@ class ConnectionManager:
     """Manages active WebSocket connections per vehicle."""
 
     def __init__(self):
-        # vehicle_id → list of active WebSocket connections
         self._connections: Dict[int, List[WebSocket]] = {}
 
     async def connect(self, vehicle_id: int, websocket: WebSocket):
@@ -39,9 +41,10 @@ class ConnectionManager:
         if vehicle_id not in self._connections:
             return
         dead = []
+        payload = json.dumps(data, default=str)
         for ws in self._connections[vehicle_id]:
             try:
-                await ws.send_text(json.dumps(data))
+                await ws.send_text(payload)
             except Exception:
                 dead.append(ws)
         for ws in dead:
@@ -51,24 +54,38 @@ class ConnectionManager:
         return len(self._connections.get(vehicle_id, []))
 
 
-# Singleton manager — imported by telemetry router to broadcast on ingest
 manager = ConnectionManager()
 
 
 @router.websocket("/ws/vehicle/{vehicle_id}")
 async def vehicle_websocket(vehicle_id: int, websocket: WebSocket):
     """
-    WebSocket endpoint — dashboard connects here to receive live telemetry.
-    The server pushes data the instant new telemetry is ingested.
+    WebSocket endpoint — dashboard connects here to receive live telemetry and
+    synchronized Digital Twin updates. Sends current snapshot on initial connect.
     """
     await manager.connect(vehicle_id, websocket)
     try:
         await websocket.send_text(json.dumps({
             "type": "connected",
             "vehicle_id": vehicle_id,
-            "message": "Live telemetry stream connected"
+            "message": "Live telemetry stream connected",
         }))
-        # Keep connection alive — wait for client to disconnect
+
+        # Push current Twin snapshot immediately so UI doesn't wait for next ingest tick
+        db = SessionLocal()
+        try:
+            snapshot = build_twin_state(vehicle_id, db)
+        finally:
+            db.close()
+
+        if snapshot and snapshot.get("telemetry"):
+            await websocket.send_text(json.dumps({
+                "type": "snapshot",
+                **snapshot["telemetry"],
+                "health_score": snapshot["decision_support"]["overall_health_score"],
+                "twin_state": snapshot,
+            }, default=str))
+
         while True:
             await websocket.receive_text()
     except WebSocketDisconnect:

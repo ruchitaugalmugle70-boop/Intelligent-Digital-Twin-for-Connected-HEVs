@@ -1,5 +1,4 @@
 import sys
-import os
 from pathlib import Path
 from datetime import datetime, timezone
 from typing import Any, Dict
@@ -18,10 +17,10 @@ from app.schemas.simulation import (
     SimulationDataPoint,
     MaintenanceEvent,
 )
+from app.services.twin_state import get_latest_subsystems_map
 
-# ── Ensure project root (parent of 'backend/') is on sys.path ────────
-# This allows importing the top-level 'simulation' package.
-_project_root = Path(__file__).resolve().parents[3]   # backend/app/api/ → project root
+# Ensure project root (parent of 'backend/') is on sys.path
+_project_root = Path(__file__).resolve().parents[3]
 if str(_project_root) not in sys.path:
     sys.path.insert(0, str(_project_root))
 
@@ -35,8 +34,6 @@ from simulation.scenarios import (
 router = APIRouter(prefix="/simulation", tags=["Simulation"])
 
 
-# ─── Helper ─────────────────────────────────────────────────────────────────
-
 def _fetch_latest_telemetry(vehicle_id: int, db: Session) -> Dict[str, Any]:
     """Fetch most recent telemetry as a plain dict for scenario engines."""
     record = (
@@ -48,32 +45,22 @@ def _fetch_latest_telemetry(vehicle_id: int, db: Session) -> Dict[str, Any]:
     if not record:
         raise HTTPException(
             status_code=404,
-            detail=f"No telemetry data found for vehicle {vehicle_id}. "
-                   "Ensure the simulator is running."
+            detail=f"No telemetry data found for vehicle {vehicle_id}. Ensure the simulator is running.",
         )
     return {col.name: getattr(record, col.name) for col in record.__table__.columns}
 
 
-def _default_health_scores() -> Dict[str, float]:
-    """Default health scores when SubsystemHealth table has no records yet."""
-    return {
-        "battery": 0.85,
-        "motor": 0.80,
-        "braking": 0.75,
-        "controller": 0.92,
-    }
+def _fetch_health_scores(vehicle_id: int, db: Session) -> Dict[str, float]:
+    """Fetch latest persisted subsystem health scores from DB."""
+    subsystems_map = get_latest_subsystems_map(vehicle_id, db)
+    return {k: float(v.get("health_score", 0.85)) for k, v in subsystems_map.items()}
 
-
-# ─── Endpoints ───────────────────────────────────────────────────────────────
 
 @router.post("/degradation", response_model=SimulationResponse)
 def run_degradation(config: DegradationConfig, db: Session = Depends(get_db)):
-    """
-    Project subsystem health degradation over a future time horizon.
-    Returns a time-series of health_score and RUL values.
-    """
-    telemetry = _fetch_latest_telemetry(1, db)  # default vehicle 1
-    health_scores = _default_health_scores()
+    """Project subsystem health degradation over a future time horizon."""
+    telemetry = _fetch_latest_telemetry(config.vehicle_id, db)
+    health_scores = _fetch_health_scores(config.vehicle_id, db)
 
     data_points_raw = component_degradation.run(
         subsystem=config.subsystem,
@@ -82,12 +69,11 @@ def run_degradation(config: DegradationConfig, db: Session = Depends(get_db)):
         current_health=health_scores.get(config.subsystem, 0.85),
     )
 
-    # Sample every 10 hours to keep response size reasonable
     step = max(1, len(data_points_raw) // 100)
     sampled = data_points_raw[::step]
 
     return SimulationResponse(
-        vehicle_id=1,
+        vehicle_id=config.vehicle_id,
         scenario="degradation",
         ran_at=datetime.now(timezone.utc),
         subsystem=config.subsystem,
@@ -98,12 +84,9 @@ def run_degradation(config: DegradationConfig, db: Session = Depends(get_db)):
 
 @router.post("/maintenance", response_model=SimulationResponse)
 def run_maintenance(config: MaintenanceConfig, db: Session = Depends(get_db)):
-    """
-    Predict when each subsystem will need maintenance based on current health.
-    Returns a sorted maintenance schedule with urgency levels.
-    """
-    telemetry = _fetch_latest_telemetry(1, db)
-    health_scores = _default_health_scores()
+    """Predict when each subsystem will need maintenance based on current DB health."""
+    telemetry = _fetch_latest_telemetry(config.vehicle_id, db)
+    health_scores = _fetch_health_scores(config.vehicle_id, db)
 
     events_raw = maintenance_prediction.run(
         telemetry=telemetry,
@@ -113,7 +96,7 @@ def run_maintenance(config: MaintenanceConfig, db: Session = Depends(get_db)):
     )
 
     return SimulationResponse(
-        vehicle_id=1,
+        vehicle_id=config.vehicle_id,
         scenario="maintenance",
         ran_at=datetime.now(timezone.utc),
         maintenance_events=[MaintenanceEvent(**e) for e in events_raw],
@@ -123,15 +106,12 @@ def run_maintenance(config: MaintenanceConfig, db: Session = Depends(get_db)):
 
 @router.post("/trends", response_model=SimulationResponse)
 def run_trends(config: TrendsConfig, db: Session = Depends(get_db)):
-    """
-    Analyse historical telemetry trends and project forward.
-    Returns trend direction and projected values for key metrics.
-    """
+    """Analyse historical telemetry trends and project forward."""
     records = (
         db.query(Telemetry)
-        .filter(Telemetry.vehicle_id == 1)
+        .filter(Telemetry.vehicle_id == config.vehicle_id)
         .order_by(Telemetry.timestamp.desc())
-        .limit(config.trend_window_hours * 20)   # ~20 records/hour at 3s interval
+        .limit(config.trend_window_hours * 20)
         .all()
     )
 
@@ -146,7 +126,7 @@ def run_trends(config: TrendsConfig, db: Session = Depends(get_db)):
     )
 
     return SimulationResponse(
-        vehicle_id=1,
+        vehicle_id=config.vehicle_id,
         scenario="trends",
         ran_at=datetime.now(timezone.utc),
         trends=trends_result,
@@ -156,12 +136,9 @@ def run_trends(config: TrendsConfig, db: Session = Depends(get_db)):
 
 @router.post("/hypothetical", response_model=SimulationResponse)
 def run_hypothetical(config: HypotheticalConfig, db: Session = Depends(get_db)):
-    """
-    Run a what-if scenario with overridden operating conditions.
-    Returns projected degradation curves and maintenance impact.
-    """
-    telemetry = _fetch_latest_telemetry(1, db)
-    health_scores = _default_health_scores()
+    """Run a what-if scenario with overridden operating conditions."""
+    telemetry = _fetch_latest_telemetry(config.vehicle_id, db)
+    health_scores = _fetch_health_scores(config.vehicle_id, db)
 
     result = hypothetical.run(
         base_telemetry=telemetry,
@@ -172,7 +149,6 @@ def run_hypothetical(config: HypotheticalConfig, db: Session = Depends(get_db)):
         horizon_days=config.horizon_days,
     )
 
-    # Build summary data points from battery curve
     data_points = [
         SimulationDataPoint(
             hour=p["hour"],
@@ -183,7 +159,7 @@ def run_hypothetical(config: HypotheticalConfig, db: Session = Depends(get_db)):
     ]
 
     return SimulationResponse(
-        vehicle_id=1,
+        vehicle_id=config.vehicle_id,
         scenario="hypothetical",
         ran_at=datetime.now(timezone.utc),
         subsystem="all",

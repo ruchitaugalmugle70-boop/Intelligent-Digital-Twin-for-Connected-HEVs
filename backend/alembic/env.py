@@ -12,6 +12,12 @@ from app.database.base import Base
 from app.models.vehicle import Vehicle
 from app.models.telemetry import Telemetry
 from app.models.subsystem_health import SubsystemHealth
+from app.models.ai_outputs import (
+    RiderBehaviour,
+    MaintenancePrediction,
+    DiagnosticReport,
+    MaintenanceRecord,
+)
 
 
 # Alembic Config object
@@ -27,10 +33,7 @@ ENV_FILE = os.path.join(BASE_DIR, ".env")
 
 load_dotenv(ENV_FILE)
 
-DATABASE_URL = os.getenv("DATABASE_URL")
-
-if not DATABASE_URL:
-    raise RuntimeError("DATABASE_URL is not configured")
+DATABASE_URL = os.getenv("DATABASE_URL") or f"sqlite:///{os.path.join(BASE_DIR, 'elespa_twin.db')}"
 
 
 # Tell Alembic which database to use

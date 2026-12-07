@@ -1,6 +1,16 @@
-import React, { useState, Component } from 'react';
+import { useState, Component } from 'react';
 import { Canvas } from '@react-three/fiber';
-import { RotateCcw, Pause, Play, Camera, Palette, FlaskConical } from 'lucide-react';
+import * as THREE from 'three';
+import {
+  RotateCcw,
+  Pause,
+  Play,
+  Camera,
+  Palette,
+  FlaskConical,
+  Maximize2,
+  Minimize2,
+} from 'lucide-react';
 import ViewManager from './ViewManager';
 import { PAINT_COLORS } from '../../utils/constants';
 
@@ -49,48 +59,111 @@ const CAMERA_MODES = [
 
 export default function ScooterScene({
   telemetry = {},
+  twinState = null,
+  selectedComponent = null,
+  onSelectComponent = null,
+  focusTarget = null,
+  onFocusTargetChange = null,
+  paused: controlledPaused,
+  onTogglePause,
   onOpenCadModal,
   onOpenSimulation,
 }) {
   const [viewMode, setViewMode] = useState('3d');
   const [cameraMode, setCameraMode] = useState('chase');
-  const [paintColor, setPaintColor] = useState('white');
-  const [paused, setPaused] = useState(false);
+  const [paintColor, setPaintColor] = useState('original');
+  const [localPaused, setLocalPaused] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+
+  const paused = controlledPaused !== undefined ? controlledPaused : localPaused;
+  const handleTogglePause = onTogglePause || (() => setLocalPaused((p) => !p));
+
+  const effectiveViewMode =
+    selectedComponent && selectedComponent !== 'scooter' && viewMode === '3d'
+      ? 'system'
+      : viewMode;
 
   const speed = paused ? 0 : (telemetry.speed || 0);
-  const currentPaintHex = PAINT_COLORS[paintColor]?.hex || '#EDE9E1';
+  const currentPaintHex = paintColor === 'original' ? null : (PAINT_COLORS[paintColor]?.hex || null);
+  const vehicleLabel = twinState?.vehicle
+    ? `${twinState.vehicle.make} ${twinState.vehicle.model} (${twinState.vehicle.vin})`
+    : 'Connected 2-Wheeler Digital Twin';
+  const riskLevel = twinState?.decision_support?.risk_level;
+  const statusLabel = riskLevel ? `${riskLevel} Risk` : (telemetry.controller_status || 'Waiting');
+
+  const handlePartClick = ({ partId, point }) => {
+    if (onSelectComponent) onSelectComponent(partId);
+    if (onFocusTargetChange) {
+      onFocusTargetChange({ partId, point, nonce: Date.now() });
+    }
+  };
+
+  const handleRoadClick = (point) => {
+    if (onFocusTargetChange) {
+      onFocusTargetChange({ partId: null, point, nonce: Date.now() });
+    }
+  };
+
+  const handleResetCamera = () => {
+    setCameraMode('chase');
+    if (onSelectComponent) onSelectComponent('scooter');
+    if (onFocusTargetChange) {
+      onFocusTargetChange({ partId: 'scooter', nonce: Date.now() });
+    }
+  };
 
   return (
-    <div className="card-glass overflow-hidden flex flex-col">
+    <div
+      className={`card-glass overflow-hidden flex flex-col ${
+        expanded ? 'fixed inset-4 z-[9000] shadow-2xl bg-white' : ''
+      }`}
+    >
       {/* Card Header */}
-      <div className="px-4 py-3 border-b border-[var(--color-border)] bg-slate-50/50 flex items-center justify-between">
+      <div className="px-4 py-3 border-b border-[var(--color-border)] bg-slate-50/50 flex items-center justify-between gap-2">
         <div>
           <h3 className="text-[12px] font-bold text-[var(--color-text-primary)]">3D Vehicle Digital Twin</h3>
-          <p className="text-[10px] text-[var(--color-text-muted)]">E-TWIN Connected Electric Vehicle Model</p>
+          <p className="text-[10px] text-[var(--color-text-muted)]">
+            {vehicleLabel} • Click anywhere on the 3D view to focus camera
+          </p>
         </div>
 
-        {/* View Mode Switcher */}
-        <div className="flex items-center gap-1 bg-slate-100 rounded-lg p-0.5">
-          {VIEW_MODES.map((v) => (
-            <button
-              key={v.key}
-              onClick={() => setViewMode(v.key)}
-              className={`px-3 py-1.5 rounded-md text-[10px] font-semibold transition-all cursor-pointer border-none
-                ${viewMode === v.key
-                  ? 'bg-[var(--color-primary)] text-white shadow-sm'
-                  : 'text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]'
-                }
-              `}
-            >
-              {v.label}
-            </button>
-          ))}
+        <div className="flex items-center gap-2">
+          {/* View Mode Switcher */}
+          <div className="flex items-center gap-1 bg-slate-100 rounded-lg p-0.5">
+            {VIEW_MODES.map((v) => (
+              <button
+                key={v.key}
+                onClick={() => setViewMode(v.key)}
+                className={`px-3 py-1.5 rounded-md text-[10px] font-semibold transition-all cursor-pointer border-none
+                  ${effectiveViewMode === v.key
+                    ? 'bg-[var(--color-primary)] text-white shadow-sm'
+                    : 'text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]'
+                  }
+                `}
+              >
+                {v.label}
+              </button>
+            ))}
+          </div>
+
+          {/* Maximize / Minimize Toggle */}
+          <button
+            onClick={() => setExpanded((v) => !v)}
+            className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[var(--color-border)] bg-white text-[10px] font-semibold text-slate-700 hover:text-indigo-600 cursor-pointer"
+            title={expanded ? 'Minimize Twin Screen' : 'Maximize Twin Screen'}
+          >
+            {expanded ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
+            <span>{expanded ? 'Minimize' : 'Maximize'}</span>
+          </button>
         </div>
       </div>
 
       {/* 3D Viewport Area */}
-      <div className="three-viewport relative" style={{ height: 380, minHeight: 380 }}>
-        {viewMode === 'blueprint' ? (
+      <div
+        className={`three-viewport relative ${expanded ? 'flex-1' : ''}`}
+        style={expanded ? { minHeight: 420 } : { height: 420, minHeight: 420 }}
+      >
+        {effectiveViewMode === 'blueprint' ? (
           <ViewManager
             viewMode="blueprint"
             onOpenCadModal={onOpenCadModal}
@@ -99,22 +172,26 @@ export default function ScooterScene({
           <CanvasErrorBoundary>
             <Canvas
               shadows
-              camera={{ position: [-3.2, 1.8, 4.2], fov: 45 }}
+              camera={{ position: [-2.1, 1.45, 3.2], fov: 45 }}
               gl={{
                 antialias: true,
                 alpha: false,
                 powerPreference: 'high-performance',
               }}
               onCreated={({ gl }) => {
-                gl.toneMapping = 1; // ACESFilmicToneMapping
-                gl.toneMappingExposure = 1.1;
+                gl.toneMapping = THREE.ACESFilmicToneMapping;
+                gl.toneMappingExposure = 1.05;
               }}
             >
               <ViewManager
-                viewMode={viewMode}
+                viewMode={effectiveViewMode}
                 cameraMode={cameraMode}
                 paintColor={currentPaintHex}
                 telemetry={{ ...telemetry, speed }}
+                selectedComponent={selectedComponent}
+                focusTarget={focusTarget}
+                onPartClick={handlePartClick}
+                onRoadClick={handleRoadClick}
                 onOpenCadModal={onOpenCadModal}
               />
             </Canvas>
@@ -122,17 +199,17 @@ export default function ScooterScene({
         )}
 
         {/* HUD Controls — Bottom Left */}
-        {viewMode !== 'blueprint' && (
+        {effectiveViewMode !== 'blueprint' && (
           <div className="hud-overlay bottom-14 left-3 flex items-center gap-1.5 z-10">
             <button
-              onClick={() => setCameraMode('chase')}
+              onClick={handleResetCamera}
               className="bg-white/90 backdrop-blur-md border border-[var(--color-border)] rounded-lg px-2.5 py-1.5 text-[10px] font-semibold text-[var(--color-text-secondary)] hover:text-[var(--color-primary)] hover:border-[var(--color-primary)] transition-all cursor-pointer shadow-sm"
               title="Reset Camera"
             >
               <RotateCcw className="w-3.5 h-3.5" />
             </button>
             <button
-              onClick={() => setPaused(!paused)}
+              onClick={handleTogglePause}
               className="bg-white/90 backdrop-blur-md border border-[var(--color-border)] rounded-lg px-2.5 py-1.5 text-[10px] font-semibold text-[var(--color-text-secondary)] hover:text-[var(--color-primary)] hover:border-[var(--color-primary)] transition-all cursor-pointer shadow-sm"
               title={paused ? 'Resume' : 'Pause'}
             >
@@ -169,7 +246,7 @@ export default function ScooterScene({
         )}
 
         {/* Paint Color Customizer — Bottom Right */}
-        {viewMode === '3d' && (
+        {effectiveViewMode === '3d' && (
           <div className="hud-overlay bottom-14 right-3 flex items-center gap-1.5 bg-white/90 backdrop-blur-md border border-[var(--color-border)] rounded-full px-3 py-1.5 shadow-sm z-10">
             <Palette className="w-3.5 h-3.5 text-[var(--color-text-muted)] mr-1" />
             {Object.entries(PAINT_COLORS).map(([key, val]) => (
@@ -190,7 +267,7 @@ export default function ScooterScene({
         )}
 
         {/* System View Component Legend */}
-        {viewMode === 'system' && (
+        {effectiveViewMode === 'system' && (
           <div className="hud-overlay top-3 right-3 bg-white/95 backdrop-blur-md border border-[var(--color-border)] rounded-lg p-3 shadow-sm z-10">
             <div className="text-[9px] font-bold text-[var(--color-text-muted)] uppercase tracking-wide mb-2">
               Engineering CAD Subsystems
@@ -200,7 +277,6 @@ export default function ScooterScene({
               { color: '#F59E0B', label: 'BMS Monitoring Module' },
               { color: '#0284C7', label: 'ECU / Power Inverter' },
               { color: '#EF4444', label: '3.0 kW PMSM Hub Motor' },
-              { color: '#A855F7', label: 'Suspension Dampers' },
               { color: '#F97316', label: 'HV Wiring Harness' },
             ].map((item) => (
               <div key={item.label} className="flex items-center gap-2 mb-1">
@@ -214,15 +290,14 @@ export default function ScooterScene({
         {/* Bottom Telemetry Strip */}
         <div className="absolute bottom-0 left-0 right-0 bg-white/90 backdrop-blur-md border-t border-[var(--color-border)] grid grid-cols-6 z-10">
           {[
-            { icon: '🏎️', label: 'Speed', value: `${speed.toFixed(0)} km/h` },
-            { icon: '📍', label: 'Range', value: `${Math.round((telemetry.battery_soc || 80) * 1.56)} km` },
-            { icon: '🔋', label: 'Battery', value: `${(telemetry.battery_soc || 80).toFixed(0)}%` },
-            { icon: '🌡️', label: 'Motor Temp', value: `${(telemetry.motor_temperature || 63).toFixed(0)} °C` },
-            { icon: '📏', label: 'Odometer', value: `${telemetry.odometer || 1250} km` },
-            { icon: '🕐', label: 'Status', value: 'Nominal' },
+            { label: 'Speed', value: `${speed.toFixed(0)} km/h` },
+            { label: 'Range', value: `${Math.round((telemetry.battery_soc || 0) * 1.56)} km` },
+            { label: 'Battery', value: `${(telemetry.battery_soc || 0).toFixed(0)}%` },
+            { label: 'Motor Temp', value: `${(telemetry.motor_temperature || 0).toFixed(1)} °C` },
+            { label: 'Odometer', value: `${(telemetry.odometer || 0).toFixed(1)} km` },
+            { label: 'Risk Status', value: statusLabel },
           ].map((stat) => (
             <div key={stat.label} className="flex items-center gap-2 px-3 py-2 border-r border-[var(--color-border)] last:border-r-0">
-              <span className="text-xs">{stat.icon}</span>
               <div>
                 <div className="text-[8px] text-[var(--color-text-muted)] uppercase tracking-wide">{stat.label}</div>
                 <div className="text-[11px] font-bold font-mono text-[var(--color-text-primary)]">{stat.value}</div>

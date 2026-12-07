@@ -19,7 +19,7 @@ export default function ProceduralScooterFallback({
   });
 
   return (
-    <group ref={groupRef} scale={2.8} rotation={[0, -0.6, 0]}>
+    <group ref={groupRef} scale={2.8} rotation={[0, Math.PI, 0]}>
       {/* Wheels */}
       <mesh position={[0, 0.24, 0.65]} rotation={[Math.PI / 2, 0, 0]}>
         <torusGeometry args={[0.22, 0.055, 16, 32]} />

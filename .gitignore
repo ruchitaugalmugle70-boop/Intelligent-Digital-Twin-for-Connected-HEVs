@@ -21,8 +21,14 @@ venv/
 #Testing
 .pytest_cache/
 
-# Logs
+# Logs & Local SQLite runtime DB
 *.log
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.sqlite3
+*.mat
 
 # Node & Build
 node_modules/

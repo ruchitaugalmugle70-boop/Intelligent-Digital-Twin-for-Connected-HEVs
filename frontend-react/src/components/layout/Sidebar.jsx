@@ -9,30 +9,29 @@ const ICON_MAP = {
 };
 
 const NAV_ITEMS = [
-  { key: 'overview',     label: 'Overview',          icon: 'LayoutDashboard' },
-  { key: 'telemetry',    label: 'Live Telemetry',    icon: 'Activity' },
-  { key: 'twin',         label: 'Vehicle Twin',      icon: 'Car' },
-  { key: 'ai',           label: 'AI Insights',       icon: 'Brain' },
-  { key: 'diagnostics',  label: 'Diagnostics',       icon: 'Search' },
-  { key: 'simulation',   label: 'Simulation Studio', icon: 'FlaskConical', badge: 'PRO' },
-  { key: 'maintenance',  label: 'Maintenance',       icon: 'Wrench' },
-  { key: 'reports',      label: 'Reports',           icon: 'FileText' },
-  { key: 'alerts',       label: 'Alerts',            icon: 'Bell' },
-  { key: 'settings',     label: 'Settings',          icon: 'Settings' },
+  { key: 'overview',     label: 'Overview',             icon: 'LayoutDashboard' },
+  { key: 'twin',         label: 'Vehicle Twin',         icon: 'Car' },
+  { key: 'ai',           label: 'AI Insights',          icon: 'Brain' },
+  { key: 'diagnostics',  label: 'Diagnostics',          icon: 'Search' },
+  { key: 'simulation',   label: 'AI Simulation Studio', icon: 'FlaskConical' },
+  { key: 'maintenance',  label: 'Maintenance',          icon: 'Wrench' },
+  { key: 'reports',      label: 'Reports',              icon: 'FileText' },
+  { key: 'alerts',       label: 'Alerts',               icon: 'Bell' },
+  { key: 'settings',     label: 'Settings',             icon: 'Settings' },
 ];
 
 export default function Sidebar({ activeTab = 'overview', onSelectTab, onOpenSimulation }) {
   const handleClick = (key) => {
-    if (key === 'simulation' && onOpenSimulation) {
-      onOpenSimulation();
-    } else if (onSelectTab) {
+    if (onSelectTab) {
       onSelectTab(key);
+    } else if (key === 'simulation' && onOpenSimulation) {
+      onOpenSimulation();
     }
   };
 
   return (
     <aside className="w-[220px] bg-[var(--color-bg-sidebar)] border-r border-[var(--color-border)] flex flex-col py-5 px-3 gap-6 overflow-y-auto shrink-0">
-      {/* Logo */}
+      {/* Brand */}
       <div className="flex items-center gap-3 px-3">
         <div className="w-9 h-9 rounded-lg bg-gradient-to-br from-emerald-500 to-cyan-500 flex items-center justify-center shadow-md">
           <Zap className="w-5 h-5 text-white" strokeWidth={2.5} />
@@ -46,7 +45,7 @@ export default function Sidebar({ activeTab = 'overview', onSelectTab, onOpenSim
       {/* Navigation */}
       <nav className="flex flex-col gap-1">
         <div className="text-[10px] font-bold text-[var(--color-text-muted)] uppercase tracking-wider px-3 mb-1">
-          Navigation
+          Modules
         </div>
         {NAV_ITEMS.map((item) => {
           const Icon = ICON_MAP[item.icon];
@@ -69,30 +68,23 @@ export default function Sidebar({ activeTab = 'overview', onSelectTab, onOpenSim
                 {Icon && <Icon className="w-4 h-4" strokeWidth={isActive ? 2.5 : 2} />}
                 {item.label}
               </div>
-              {item.badge && (
-                <span className={`text-[9px] font-extrabold px-1.5 py-0.5 rounded-full ${
-                  isActive ? 'bg-white/20 text-white' : 'bg-indigo-50 text-indigo-600'
-                }`}>
-                  {item.badge}
-                </span>
-              )}
             </button>
           );
         })}
       </nav>
 
-      {/* Bottom Simulation Launcher Banner */}
+      {/* Bottom Simulation Launcher */}
       <div className="mt-auto px-3">
         <button
           onClick={onOpenSimulation}
           className="w-full bg-gradient-to-br from-indigo-500 to-indigo-700 text-white rounded-xl p-3 shadow-md shadow-indigo-200 text-left hover:brightness-105 transition-all cursor-pointer border-none"
         >
           <div className="flex items-center justify-between mb-1">
-            <span className="text-[11px] font-extrabold uppercase tracking-wide">Launch Simulation</span>
+            <span className="text-[11px] font-extrabold uppercase tracking-wide">Run Simulation</span>
             <FlaskConical className="w-4 h-4 text-indigo-200" />
           </div>
           <div className="text-[10px] text-indigo-100 leading-snug">
-            Run physics drive cycles, battery aging, and predictive maintenance tests.
+            Evaluate degradation, maintenance schedules, and what-if scenarios.
           </div>
         </button>
       </div>
